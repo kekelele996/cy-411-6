@@ -24,7 +24,7 @@ export class RankingService {
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectRepository(Activity) private readonly activityRepo: Repository<Activity>,
     @InjectRepository(Goal) private readonly goalRepo: Repository<Goal>
-  ) {}
+  ) { }
 
   async list(region?: string, start?: string, end?: string, sortBy: RankingSortBy = 'totalCarbon') {
     logTemplate('info', 'RANKING_LIST_START', { sortBy });
@@ -39,7 +39,7 @@ export class RankingService {
         });
         const total = rows.reduce((sum, row) => sum + Number(row.carbonValue), 0);
 
-        const { goalCompletionRate, goalAchieved } = await this.calculateGoalStats(Number(user.id), total);
+        const { goalCompletionRate, goalAchieved } = await this.calculateGoalStats(Number(user.id));
 
         return {
           userId: Number(user.id),
@@ -67,7 +67,7 @@ export class RankingService {
     return sorted.map((item, index) => ({ ...item, rank: index + 1 }));
   }
 
-  private async calculateGoalStats(userId: number, totalCarbon: number): Promise<{ goalCompletionRate: number | null; goalAchieved: boolean }> {
+  private async calculateGoalStats(userId: number): Promise<{ goalCompletionRate: number | null; goalAchieved: boolean }> {
     const goals = await this.goalRepo.find({ where: { userId } });
     if (goals.length === 0) {
       return { goalCompletionRate: null, goalAchieved: false };
@@ -86,14 +86,22 @@ export class RankingService {
 
     for (const goal of targetGoals) {
       const targetValue = Number(goal.targetValue);
-      const achieved = totalCarbon <= targetValue;
+      const goalRows = await this.activityRepo.find({
+        where: {
+          userId,
+          recordDate: Between(goal.startDate, goal.endDate)
+        }
+      });
+      const goalCarbon = goalRows.reduce((sum, row) => sum + Number(row.carbonValue), 0);
+
+      const achieved = goalCarbon <= targetValue;
       let rate: number;
       if (achieved) {
         rate = 100;
-      } else if (targetValue === 0 || totalCarbon === 0) {
+      } else if (targetValue === 0 || goalCarbon === 0) {
         rate = 0;
       } else {
-        rate = Number(((targetValue / totalCarbon) * 100).toFixed(1));
+        rate = Number(((targetValue / goalCarbon) * 100).toFixed(1));
       }
       totalRate += rate;
       if (achieved) {

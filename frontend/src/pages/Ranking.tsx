@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Avatar, Card, List, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
-import { TrophyOutlined, MedalOutlined } from '@ant-design/icons';
+import { TrophyOutlined, CrownOutlined } from '@ant-design/icons';
 import { fetchRanking, RankingSortBy } from '../api/ranking';
 import { EmptyState } from '../components/common/EmptyState';
 import { RankingItem } from '../types/entities';
@@ -58,7 +58,7 @@ export function Ranking() {
                       #{item.rank} {item.username}
                       {item.goalAchieved && (
                         <Tooltip title="减排目标已达成">
-                          <Tag icon={<MedalOutlined />} color="gold" style={{ fontWeight: 600 }}>
+                          <Tag icon={<CrownOutlined />} color="gold" style={{ fontWeight: 600 }}>
                             目标达成
                           </Tag>
                         </Tooltip>

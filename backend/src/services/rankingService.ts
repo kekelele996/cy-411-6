@@ -2,18 +2,32 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { Activity } from '../models/activity';
+import { Goal } from '../models/goal';
 import { User } from '../models/user';
 import { logTemplate } from '../utils/logger';
+
+export type RankingSortBy = 'totalCarbon' | 'goalCompletionRate';
+
+interface RankingRow {
+  userId: number;
+  username: string;
+  region: string;
+  avatar: string | null;
+  totalCarbon: number;
+  goalCompletionRate: number | null;
+  goalAchieved: boolean;
+}
 
 @Injectable()
 export class RankingService {
   constructor(
     @InjectRepository(User) private readonly userRepo: Repository<User>,
-    @InjectRepository(Activity) private readonly activityRepo: Repository<Activity>
+    @InjectRepository(Activity) private readonly activityRepo: Repository<Activity>,
+    @InjectRepository(Goal) private readonly goalRepo: Repository<Goal>
   ) {}
 
-  async list(region?: string, start?: string, end?: string) {
-    logTemplate('info', 'ACTIVITY_LIST_START');
+  async list(region?: string, start?: string, end?: string, sortBy: RankingSortBy = 'totalCarbon') {
+    logTemplate('info', 'RANKING_LIST_START', { sortBy });
     const users = await this.userRepo.find({ where: region ? { region } : {}, order: { username: 'ASC' } });
     const result = await Promise.all(
       users.map(async (user) => {
@@ -24,9 +38,72 @@ export class RankingService {
           }
         });
         const total = rows.reduce((sum, row) => sum + Number(row.carbonValue), 0);
-        return { userId: Number(user.id), username: user.username, region: user.region, avatar: user.avatar, totalCarbon: Number(total.toFixed(2)) };
+
+        const { goalCompletionRate, goalAchieved } = await this.calculateGoalStats(Number(user.id), total);
+
+        return {
+          userId: Number(user.id),
+          username: user.username,
+          region: user.region,
+          avatar: user.avatar,
+          totalCarbon: Number(total.toFixed(2)),
+          goalCompletionRate,
+          goalAchieved
+        } as RankingRow;
       })
     );
-    return result.sort((a, b) => a.totalCarbon - b.totalCarbon).map((item, index) => ({ ...item, rank: index + 1 }));
+
+    let sorted: RankingRow[];
+    if (sortBy === 'goalCompletionRate') {
+      sorted = result.sort((a, b) => {
+        const rateA = a.goalCompletionRate ?? -1;
+        const rateB = b.goalCompletionRate ?? -1;
+        if (rateA !== rateB) return rateB - rateA;
+        return a.totalCarbon - b.totalCarbon;
+      });
+    } else {
+      sorted = result.sort((a, b) => a.totalCarbon - b.totalCarbon);
+    }
+    return sorted.map((item, index) => ({ ...item, rank: index + 1 }));
+  }
+
+  private async calculateGoalStats(userId: number, totalCarbon: number): Promise<{ goalCompletionRate: number | null; goalAchieved: boolean }> {
+    const goals = await this.goalRepo.find({ where: { userId } });
+    if (goals.length === 0) {
+      return { goalCompletionRate: null, goalAchieved: false };
+    }
+
+    const activeGoals = goals.filter((g) => {
+      const now = new Date();
+      const start = new Date(g.startDate);
+      const end = new Date(g.endDate);
+      return now >= start && now <= end;
+    });
+
+    const targetGoals = activeGoals.length > 0 ? activeGoals : goals;
+    let totalRate = 0;
+    let achievedCount = 0;
+
+    for (const goal of targetGoals) {
+      const targetValue = Number(goal.targetValue);
+      const achieved = totalCarbon <= targetValue;
+      let rate: number;
+      if (achieved) {
+        rate = 100;
+      } else if (targetValue === 0 || totalCarbon === 0) {
+        rate = 0;
+      } else {
+        rate = Number(((targetValue / totalCarbon) * 100).toFixed(1));
+      }
+      totalRate += rate;
+      if (achieved) {
+        achievedCount++;
+      }
+    }
+
+    const avgRate = Number((totalRate / targetGoals.length).toFixed(1));
+    const goalAchieved = achievedCount === targetGoals.length && targetGoals.length > 0;
+
+    return { goalCompletionRate: avgRate, goalAchieved };
   }
 }

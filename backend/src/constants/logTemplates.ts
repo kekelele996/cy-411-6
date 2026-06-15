@@ -30,6 +30,7 @@ export const LogTemplates = {
   AUDIT_WRITE_START: 'AuditLog[entity={entity}] write start action={action}',
   AUDIT_WRITE_SUCCESS: 'AuditLog[id={id}] write success entity={entity}',
   AUDIT_WRITE_FAILED: 'AuditLog[entity={entity}] write failed: {reason}',
+  RANKING_LIST_START: 'Ranking list start sort_by={sortBy}',
   AUTH_GUARD_GRANTED: 'Auth[user_id={id}] guard granted',
   AUTH_GUARD_DENIED: 'Auth[token={token}] guard denied: {reason}',
   RBAC_GRANTED: 'RBAC[user_id={id}] role granted required={roles}',

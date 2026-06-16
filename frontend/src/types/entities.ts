@@ -66,7 +66,5 @@ export interface RankingItem {
   region: string;
   avatar?: string | null;
   totalCarbon: number;
-  goalCompletionRate: number | null;
-  goalAchieved: boolean;
 }
 

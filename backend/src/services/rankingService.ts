@@ -4,6 +4,7 @@ import { Between, Repository } from 'typeorm';
 import { Activity } from '../models/activity';
 import { Goal } from '../models/goal';
 import { User } from '../models/user';
+import { GoalStatus } from '../constants/goal';
 import { logTemplate } from '../utils/logger';
 
 export type RankingSortBy = 'totalCarbon' | 'goalCompletionRate';
@@ -73,18 +74,26 @@ export class RankingService {
       return { goalCompletionRate: null, goalAchieved: false };
     }
 
-    const activeGoals = goals.filter((g) => {
-      const now = new Date();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const currentGoals = goals.filter((g) => {
       const start = new Date(g.startDate);
+      start.setHours(0, 0, 0, 0);
       const end = new Date(g.endDate);
-      return now >= start && now <= end;
+      end.setHours(23, 59, 59, 999);
+      return g.status === GoalStatus.ACTIVE && today >= start && today <= end;
     });
 
-    const targetGoals = activeGoals.length > 0 ? activeGoals : goals;
+    if (currentGoals.length === 0) {
+      return { goalCompletionRate: null, goalAchieved: false };
+    }
+
     let totalRate = 0;
     let achievedCount = 0;
+    let validGoalsCount = 0;
 
-    for (const goal of targetGoals) {
+    for (const goal of currentGoals) {
       const targetValue = Number(goal.targetValue);
       const goalRows = await this.activityRepo.find({
         where: {
@@ -94,11 +103,17 @@ export class RankingService {
       });
       const goalCarbon = goalRows.reduce((sum, row) => sum + Number(row.carbonValue), 0);
 
+      if (goalRows.length === 0) {
+        continue;
+      }
+
+      validGoalsCount++;
+
       const achieved = goalCarbon <= targetValue;
       let rate: number;
       if (achieved) {
         rate = 100;
-      } else if (targetValue === 0 || goalCarbon === 0) {
+      } else if (targetValue === 0) {
         rate = 0;
       } else {
         rate = Number(((targetValue / goalCarbon) * 100).toFixed(1));
@@ -109,8 +124,12 @@ export class RankingService {
       }
     }
 
-    const avgRate = Number((totalRate / targetGoals.length).toFixed(1));
-    const goalAchieved = achievedCount === targetGoals.length && targetGoals.length > 0;
+    if (validGoalsCount === 0) {
+      return { goalCompletionRate: null, goalAchieved: false };
+    }
+
+    const avgRate = Number((totalRate / validGoalsCount).toFixed(1));
+    const goalAchieved = achievedCount === validGoalsCount;
 
     return { goalCompletionRate: avgRate, goalAchieved };
   }
